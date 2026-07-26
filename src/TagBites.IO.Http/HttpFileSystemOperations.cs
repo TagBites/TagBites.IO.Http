@@ -60,15 +60,7 @@ internal class HttpFileSystemOperations :
             }
 
             if (!string.IsNullOrEmpty(text))
-            {
-                var infos = ParseDirectoryInfo(parent, text);
-                var info = infos.FirstOrDefault(x => x.FullName == fullName);
-                if (info == null)
-                {
-
-                }
-                return info;
-            }
+                return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
         }
 
         return null;
