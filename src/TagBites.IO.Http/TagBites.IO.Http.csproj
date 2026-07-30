@@ -1,50 +1,27 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-
-  <!-- Package info -->
-  <PropertyGroup>
-    <PackageId>TagBites.IO.Http</PackageId>
-    <Product>TagBites.IO.Http</Product>
-    <Title>TagBites.IO.Http</Title>
-
-    <Description>Read-only HTTP file system support for TagBites.IO. Browse and read files published over plain HTTP through the same FileSystem API used for local disk and other storages.</Description>
-    <PackageTags>file;files;system;filesystem;sync;.net;C#;http;</PackageTags>
-
-    <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
-    <PackageIconUrl>https://www.tagbites.com/io/icon.png</PackageIconUrl>
-
-    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
-
-    <RepositoryType>git</RepositoryType>
-    <RepositoryUrl>https://github.com/TagBites/TagBites.IO.Http.git</RepositoryUrl>
-  </PropertyGroup>
+<Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Targets -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>TagBites.IO.Http</RootNamespace>
   </PropertyGroup>
 
   <!-- Build -->
   <PropertyGroup>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!-- Package info -->
   <PropertyGroup>
-    <RootNamespace>TagBites.IO.Http</RootNamespace>
+    <Description>Read-only HTTP file system support for TagBites.IO. Browse and read files published over plain HTTP through the same FileSystem API used for local disk and other storages.</Description>
+    <PackageTags>file;files;filesystem;storage;sync;http</PackageTags>
+    <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
   </PropertyGroup>
 
   <!-- References -->
-  <Choose>
-    <When Condition="'$(SolutionName)' == 'TagBites.IO-dev'">
-      <ItemGroup>
-        <ProjectReference Include="$(SolutionDir)\src\TagBites.IO\TagBites.IO.csproj" />
-      </ItemGroup>
-    </When>
-    <Otherwise>
-      <ItemGroup>
-        <PackageReference Include="TagBites.IO" Version="1.3.13" />
-      </ItemGroup>
-    </Otherwise>
-  </Choose>
+  <ItemGroup>
+    <ProjectReference Include="$(SolutionDir)\src\TagBites.IO\TagBites.IO.csproj" Condition="$(SolutionName.EndsWith('-dev'))" />
+    <PackageReference Include="TagBites.IO" Version="1.3.13" Condition="!$(SolutionName.EndsWith('-dev'))" />
+  </ItemGroup>
 
 </Project>
