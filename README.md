@@ -1,5 +1,9 @@
 # TagBites.IO.Http
 
+[![Nuget](https://img.shields.io/nuget/v/TagBites.IO.Http.svg)](https://www.nuget.org/packages/TagBites.IO.Http/)
+![.NET Standard 2.0](https://img.shields.io/badge/.NET%20Standard-2.0-512BD4)
+[![License](https://img.shields.io/github/license/TagBites/TagBites.IO.Http)](https://github.com/TagBites/TagBites.IO.Http/blob/master/LICENSE.md)
+
 Read-only HTTP file system support for [TagBites.IO](https://github.com/TagBites/TagBites.IO). Browse and read files published over plain HTTP through the same `FileSystem` API used for local disk and other storages.
 
 The server exposes a small index file (`.dirls` / `.dirrls`) per directory describing its contents; `TagBites.IO.Http` reads that index to list files without needing directory listing support from the web server itself.
@@ -9,6 +13,8 @@ The server exposes a small index file (`.dirls` / `.dirrls`) per directory descr
 ```
 dotnet add package TagBites.IO.Http
 ```
+
+Targets `netstandard2.0`. No dependencies beyond `TagBites.IO`.
 
 ## Usage
 
@@ -44,6 +50,14 @@ var readFs = HttpFileSystem.Create("https://example.com/files");
 var content = readFs.GetFile("/reports/summary.txt").ReadAllText();
 ```
 
-## License
+## Capabilities
 
-See [https://www.tagbites.com/io](https://www.tagbites.com/io) for licensing terms.
+- **Read-only.** There are no write operations.
+- Directory listings come from an index file served by the host, not from the protocol - a directory the host does not describe is invisible.
+- Supports direct stream access, so content is not buffered through a temporary file.
+
+## Links
+
+- [Changelog](https://github.com/TagBites/TagBites.IO.Http/blob/master/CHANGELOG.md)
+- [Security policy](https://github.com/TagBites/TagBites.IO.Http/blob/master/SECURITY.md)
+- [License (MIT)](https://github.com/TagBites/TagBites.IO.Http/blob/master/LICENSE.md)
