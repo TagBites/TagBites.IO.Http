@@ -54,7 +54,7 @@ internal class HttpFileSystemOperations :
                 using var client = CreateWebClient();
                 text = client.DownloadString(address);
             }
-            catch (System.Net.WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
+            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
             {
                 return null;
             }
@@ -79,7 +79,7 @@ internal class HttpFileSystemOperations :
                 using var client = CreateHttpClient();
                 text = await client.GetStringAsync(PathHelper.Combine(_address, parent, _directoryInfoFileName) + GetRandomSuffix()).ConfigureAwait(false);
             }
-            catch (System.Net.WebException e) when ((e.Response as HttpWebResponse)?.StatusCode ==
+            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode ==
                                                     HttpStatusCode.NotFound)
             {
                 return null;
@@ -138,7 +138,7 @@ internal class HttpFileSystemOperations :
                     text = client.DownloadString(PathHelper.Combine(_address, directory.FullName, DefaultDirectoryInfoFileName) + GetRandomSuffix());
                 }
             }
-            catch (System.Net.WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
+            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
             {
                 return Array.Empty<IFileSystemStructureLinkInfo>();
             }
@@ -176,7 +176,7 @@ internal class HttpFileSystemOperations :
                     text = await client.GetStringAsync(PathHelper.Combine(_address, directory.FullName, DefaultDirectoryInfoFileName) + GetRandomSuffix()).ConfigureAwait(false);
                 }
             }
-            catch (System.Net.WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
+            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
             {
                 return Array.Empty<IFileSystemStructureLinkInfo>();
             }
@@ -271,7 +271,6 @@ internal class HttpFileSystemOperations :
     {
         return new HttpClient { Timeout = TimeSpan.FromMilliseconds(_timeout) };
     }
-
 
     private class LinkInfo(string fullName, bool isDirectory) : IFileLinkInfo
     {
