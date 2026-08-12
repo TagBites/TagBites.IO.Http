@@ -4,18 +4,15 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-- The file system kind is reported through the `KnowFileSystemKind` constant.
-
-### Fixed
-- Directory info parsing read the wrong column for `LastWriteTime`; it now uses the modified-time column.
-- A recursive listing failed instead of falling back to a non-recursive one when the recursive index was missing.
+## [2.0.0] - 2026-08-23
 
 ### Changed
-- Regenerating directory info is synchronous.
-- Nullable reference types enabled across the provider.
+- Requires `TagBites.IO` 2.0.0.
+- The license is Apache-2.0, previously MIT.
+
+### Fixed
+- `LastWriteTime` was read from the wrong column of the directory info file.
+- A recursive listing failed when the recursive index was missing instead of falling back to a plain listing.
 
 ## [1.3.3] - 2024-03-21
 
@@ -63,7 +60,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 - First release. Read-only HTTP support for `TagBites.IO`.
 
-[Unreleased]: https://github.com/TagBites/TagBites.IO.Http/compare/1.3.3...HEAD
+[2.0.0]: https://github.com/TagBites/TagBites.IO.Http/compare/1.3.3...2.0.0
 [1.3.3]: https://github.com/TagBites/TagBites.IO.Http/compare/1.3.2...1.3.3
 [1.3.2]: https://github.com/TagBites/TagBites.IO.Http/compare/1.3.1...1.3.2
 [1.3.1]: https://github.com/TagBites/TagBites.IO.Http/compare/1.3.0...1.3.1
