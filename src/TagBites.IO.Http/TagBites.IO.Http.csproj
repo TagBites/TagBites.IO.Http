@@ -16,6 +16,7 @@
     <Description>Read-only HTTP file system support for TagBites.IO. Browse and read files published over plain HTTP through the same FileSystem API used for local disk and other storages.</Description>
     <PackageTags>file;files;filesystem;storage;sync;http</PackageTags>
     <PackageProjectUrl>https://www.tagbites.com/io</PackageProjectUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
 
   <!-- References -->
