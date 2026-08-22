@@ -11,7 +11,8 @@ internal class HttpFileSystemOperations :
     IFileSystemReadOperations,
     IFileSystemAsyncReadOperations,
     IFileSystemDirectReadWriteOperations,
-    IFileSystemAsyncDirectReadWriteOperations
+    IFileSystemAsyncDirectReadWriteOperations,
+    IFileSystemFeatureSupport
 {
     internal const string DefaultDirectoryInfoFileName = ".dirls";
     internal const string DefaultRecursiveDirectoryInfoFileName = ".dirrls";
@@ -25,6 +26,8 @@ internal class HttpFileSystemOperations :
 
     public string Kind => KnowFileSystemKind.Http;
     public string Name => _address;
+
+    public FileSystemOperationsFeatures Features => FileSystemOperationsFeatures.HierarchicalDirectories;
 
     public HttpFileSystemOperations(string address, HttpFileSystemOptions options)
     {
