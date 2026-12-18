@@ -23,11 +23,13 @@ internal class HttpFileSystemOperations :
     private readonly int _timeout;
     private readonly Encoding _encoding;
     private readonly AsyncLock _locker = new();
+    // An open stream keeps _locker until it is closed, and a lookup must not wait for it.
+    private readonly AsyncLock _lookupLocker = new();
 
     public string Kind => KnowFileSystemKind.Http;
     public string Name => _address;
 
-    public FileSystemOperationsFeatures Features => FileSystemOperationsFeatures.HierarchicalDirectories;
+    public FileSystemOperationsFeatures Features => FileSystemOperationsFeatures.HierarchicalDirectories | FileSystemOperationsFeatures.RootedPaths;
 
     public HttpFileSystemOperations(string address, HttpFileSystemOptions options)
     {
@@ -44,53 +46,53 @@ internal class HttpFileSystemOperations :
 
     public IFileSystemStructureLinkInfo? GetLinkInfo(string fullName)
     {
-        var parent = PathHelper.GetDirectoryName(fullName);
-        if (parent == null || parent.Length == 0)
+        if (fullName == "/")
             return new LinkInfo(fullName, true);
 
-        using (_locker.Lock())
-        {
-            string text;
-            try
-            {
-                var address = PathHelper.Combine(_address, parent, _directoryInfoFileName) + GetRandomSuffix();
-                using var client = CreateWebClient();
-                text = client.DownloadString(address);
-            }
-            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
-            {
-                return null;
-            }
+        var parent = PathHelper.GetDirectoryName(fullName)!;
 
-            if (!string.IsNullOrEmpty(text))
-                return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
+        using var locker = _lookupLocker.Lock();
+
+        string text;
+        try
+        {
+            var address = GetAddress(parent, _directoryInfoFileName);
+            using var client = CreateWebClient();
+            text = client.DownloadString(address);
         }
+        catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+            return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
 
         return null;
     }
     public async Task<IFileSystemStructureLinkInfo?> GetLinkInfoAsync(string fullName)
     {
-        var parent = PathHelper.GetDirectoryName(fullName);
-        if (parent == null || parent.Length == 0)
+        if (fullName == "/")
             return new LinkInfo(fullName, true);
 
-        using (await _locker.LockAsync().ConfigureAwait(false))
-        {
-            string text;
-            try
-            {
-                using var client = CreateHttpClient();
-                text = await client.GetStringAsync(PathHelper.Combine(_address, parent, _directoryInfoFileName) + GetRandomSuffix()).ConfigureAwait(false);
-            }
-            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode ==
-                                                    HttpStatusCode.NotFound)
-            {
-                return null;
-            }
+        var parent = PathHelper.GetDirectoryName(fullName)!;
 
-            if (!string.IsNullOrEmpty(text))
-                return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
+        using var locker = await _lookupLocker.LockAsync().ConfigureAwait(false);
+
+        string text;
+        try
+        {
+            using var client = CreateHttpClient();
+            text = await client.GetStringAsync(GetAddress(parent, _directoryInfoFileName)).ConfigureAwait(false);
         }
+        catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode ==
+                                                HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(text))
+            return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
 
         return null;
     }
@@ -100,7 +102,7 @@ internal class HttpFileSystemOperations :
         using (_locker.Lock())
         {
             using var client = CreateWebClient();
-            using var s = client.OpenRead(PathHelper.Combine(_address, file.FullName) + GetRandomSuffix())!;
+            using var s = client.OpenRead(GetAddress(file.FullName))!;
             s.CopyTo(stream);
         }
     }
@@ -109,7 +111,7 @@ internal class HttpFileSystemOperations :
         using (await _locker.LockAsync().ConfigureAwait(false))
         {
             using var client = CreateHttpClient();
-            using var s = await client.GetStreamAsync(PathHelper.Combine(_address, file.FullName) + GetRandomSuffix())!.ConfigureAwait(false);
+            using var s = await client.GetStreamAsync(GetAddress(file.FullName))!.ConfigureAwait(false);
             await s.CopyToAsync(stream).ConfigureAwait(false);
         }
     }
@@ -130,7 +132,7 @@ internal class HttpFileSystemOperations :
 
                 try
                 {
-                    text = client.DownloadString(PathHelper.Combine(_address, directory.FullName, infoFileName) + GetRandomSuffix());
+                    text = client.DownloadString(GetAddress(directory.FullName, infoFileName));
                 }
                 catch
                 {
@@ -138,7 +140,7 @@ internal class HttpFileSystemOperations :
                         return Array.Empty<IFileSystemStructureLinkInfo>();
 
                     options.RecursiveHandled = false;
-                    text = client.DownloadString(PathHelper.Combine(_address, directory.FullName, DefaultDirectoryInfoFileName) + GetRandomSuffix());
+                    text = client.DownloadString(GetAddress(directory.FullName, DefaultDirectoryInfoFileName));
                 }
             }
             catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
@@ -167,7 +169,7 @@ internal class HttpFileSystemOperations :
                 try
                 {
                     using var client = CreateHttpClient();
-                    text = await client.GetStringAsync(PathHelper.Combine(_address, directory.FullName, infoFileName) + GetRandomSuffix()).ConfigureAwait(false);
+                    text = await client.GetStringAsync(GetAddress(directory.FullName, infoFileName)).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -176,7 +178,7 @@ internal class HttpFileSystemOperations :
 
                     using var client = CreateHttpClient();
                     options.RecursiveHandled = false;
-                    text = await client.GetStringAsync(PathHelper.Combine(_address, directory.FullName, DefaultDirectoryInfoFileName) + GetRandomSuffix()).ConfigureAwait(false);
+                    text = await client.GetStringAsync(GetAddress(directory.FullName, DefaultDirectoryInfoFileName)).ConfigureAwait(false);
                 }
             }
             catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
@@ -201,7 +203,7 @@ internal class HttpFileSystemOperations :
         try
         {
             using var client = CreateWebClient();
-            var stream = client.OpenRead(PathHelper.Combine(_address, file.FullName) + GetRandomSuffix())!;
+            var stream = client.OpenRead(GetAddress(file.FullName))!;
 
             // ReSharper disable once AccessToDisposedClosure
             return new NotifyOnCloseStream(stream, locker.Dispose);
@@ -221,7 +223,7 @@ internal class HttpFileSystemOperations :
         try
         {
             using var client = CreateHttpClient();
-            var stream = await client.GetStreamAsync(PathHelper.Combine(_address, file.FullName) + GetRandomSuffix())!.ConfigureAwait(false);
+            var stream = await client.GetStreamAsync(GetAddress(file.FullName))!.ConfigureAwait(false);
 
             // ReSharper disable once AccessToDisposedClosure
             return new NotifyOnCloseStream(stream, locker.Dispose);
@@ -259,6 +261,8 @@ internal class HttpFileSystemOperations :
         }
     }
 
+    private string GetAddress(string fullName) => PathHelper.Combine(_address, fullName.TrimStart('/')) + GetRandomSuffix();
+    private string GetAddress(string directoryFullName, string fileName) => PathHelper.Combine(_address, directoryFullName.TrimStart('/'), fileName) + GetRandomSuffix();
     private string? GetRandomSuffix()
     {
         return _preventCache
