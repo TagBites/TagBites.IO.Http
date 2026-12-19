@@ -2,6 +2,8 @@ namespace TagBites.IO.Http;
 
 internal static class PathHelper
 {
+    public const char DirectorySeparator = '/';
+    public const char WindowsSeparator = '\\';
     public const string RootDirectory = "/";
 
 

@@ -342,6 +342,35 @@ public sealed class HttpFileSystemReadTests : IDisposable
         Assert.Equal(["/setup.exe", "/tools", "/tools/notes.txt"], links.Select(x => x.FullName).Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetLinks_RecursiveListingOfNestedDirectory_UsesNamesUnderTheAddress(bool localSource)
+    {
+        var parent = localSource
+            ? FileSystem.Local.GetDirectory(AppContext.BaseDirectory).GetDirectory($"site-{Guid.NewGuid():N}")
+            : MemoryFileSystem.CreateMemory().GetDirectory("/sites/downloads");
+        try
+        {
+            parent.GetFile("setup.exe").WriteAllText("setup");
+            parent.GetFile("tools/2026/notes.txt").WriteAllText("notes");
+            HttpFileSystem.CreateRecursiveDirectoryInfo(parent);
+            HttpFileSystem.CreateDirectoryInfo(parent);
+
+            foreach (var file in parent.GetFiles("*", true))
+                _files["/files/" + file.GetRelativeNameTo(parent)!.Replace(PathHelper.WindowsSeparator, PathHelper.DirectorySeparator)] = file.ReadAllText();
+
+            var links = CreateFileSystem().GetDirectory("/").GetLinks("*", true);
+
+            Assert.Equal(["/setup.exe", "/tools", "/tools/2026", "/tools/2026/notes.txt"], links.Select(x => x.FullName).Where(x => !x.Contains("/.dir")).Order(StringComparer.Ordinal));
+            Assert.Equal("notes", links.OfType<FileLink>().Single(x => x.Name == "notes.txt").ReadAllText());
+        }
+        finally
+        {
+            parent.Delete(true);
+        }
+    }
+
     private FileSystem CreateFileSystem(int? timeout = null) => HttpFileSystem.Create(_address + "files", timeout: timeout);
     private static DirectoryLink CreateDestination()
     {

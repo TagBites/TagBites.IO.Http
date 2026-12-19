@@ -105,7 +105,9 @@ public static class HttpFileSystem
     {
         const string empty = "-";
         directoryInfoFileName ??= HttpFileSystemOperations.DefaultRecursiveDirectoryInfoFileName;
-        var ignoredPathsSet = ignoredPaths != null ? new HashSet<string>(ignoredPaths) : null;
+        var ignoredPathsSet = ignoredPaths != null
+            ? new HashSet<string>(ignoredPaths.Where(x => !string.IsNullOrWhiteSpace(x)).Select(directory.FileSystem.CorrectPathInternal))
+            : null;
 
         var stack = new Stack<DirectoryLink>();
         stack.Push(directory);
@@ -135,7 +137,7 @@ public static class HttpFileSystem
                     file?.Length.ToString() ?? empty,
                     hash.IsEmpty ? "-" : hash.Algorithm.ToString(),
                     hash.IsEmpty ? "-" : hash.Value,
-                    link.FullName);
+                    PathHelper.RootDirectory + link.GetRelativeNameTo(directory)!.Replace(PathHelper.WindowsSeparator, PathHelper.DirectorySeparator));
             }
         }
 
