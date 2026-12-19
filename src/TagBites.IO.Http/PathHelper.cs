@@ -7,10 +7,6 @@ internal static class PathHelper
     public const string RootDirectory = "/";
 
 
-    public static string Combine(string path1, string? path2, string path3)
-    {
-        return Combine(Combine(path1, path2), path3);
-    }
     public static string Combine(string path1, string? path2)
     {
         if (path2 == null || path2.Length == 0)
@@ -21,7 +17,7 @@ internal static class PathHelper
 
         var ch = path1[path1.Length - 1];
 
-        if (ch != Path.DirectorySeparatorChar && ch != Path.AltDirectorySeparatorChar && ch != Path.VolumeSeparatorChar)
+        if (!IsSeparator(ch))
             return path1 + "/" + path2;
 
         return path1 + path2;
@@ -50,11 +46,12 @@ internal static class PathHelper
             while (--index >= 0)
             {
                 var ch = path[index];
-                if (ch == Path.DirectorySeparatorChar || ch == Path.AltDirectorySeparatorChar || ch == Path.VolumeSeparatorChar)
+                if (IsSeparator(ch))
                     return index;
             }
         }
 
         return -1;
     }
+    private static bool IsSeparator(char ch) => ch is DirectorySeparator or WindowsSeparator;
 }

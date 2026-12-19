@@ -49,6 +49,7 @@ internal class HttpFileSystemOperations :
         if (fullName == "/")
             return new LinkInfo(fullName, true);
 
+        DemandInnerAddress(fullName);
         var parent = PathHelper.GetDirectoryName(fullName)!;
         var isTopLevel = parent == PathHelper.RootDirectory;
 
@@ -64,6 +65,7 @@ internal class HttpFileSystemOperations :
         if (fullName == "/")
             return new LinkInfo(fullName, true);
 
+        DemandInnerAddress(fullName);
         var parent = PathHelper.GetDirectoryName(fullName)!;
         var isTopLevel = parent == PathHelper.RootDirectory;
 
@@ -299,8 +301,18 @@ internal class HttpFileSystemOperations :
             .Where(x => x.Length >= 7 && x[0].ToUpperInvariant() is "D" or "F");
     }
 
-    private string GetAddress(string fullName) => PathHelper.Combine(_address, fullName.TrimStart('/')) + GetRandomSuffix();
-    private string GetAddress(string directoryFullName, string fileName) => PathHelper.Combine(_address, directoryFullName.TrimStart('/'), fileName) + GetRandomSuffix();
+    private string GetAddress(string directoryFullName, string fileName) => GetAddress(PathHelper.Combine(directoryFullName, fileName));
+    private string GetAddress(string fullName) => DemandInnerAddress(fullName) + GetRandomSuffix();
+    private string DemandInnerAddress(string fullName)
+    {
+        var baseAddress = _address.TrimEnd(PathHelper.DirectorySeparator, PathHelper.WindowsSeparator) + PathHelper.DirectorySeparator;
+        var address = baseAddress + fullName.TrimStart(PathHelper.DirectorySeparator);
+
+        if (Uri.UnescapeDataString(fullName).Split(PathHelper.DirectorySeparator, PathHelper.WindowsSeparator).Any(x => x.Trim() == "..") || !new Uri(baseAddress).IsBaseOf(new Uri(address)))
+            throw new ArgumentException($"The path leads outside the base address: {fullName}", nameof(fullName));
+
+        return address;
+    }
     private string? GetRandomSuffix()
     {
         return _preventCache

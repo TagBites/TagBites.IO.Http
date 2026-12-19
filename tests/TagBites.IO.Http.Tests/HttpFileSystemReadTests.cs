@@ -371,6 +371,52 @@ public sealed class HttpFileSystemReadTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetLinks_EscapedParentSegment_ThrowsArgumentExceptionAsync(bool async)
+    {
+        _files["/.dirls"] = "F\t-\t-\t5\t-\t-\tsecret.txt\n";
+        var directory = CreateFileSystem().GetDirectory("%2e%2e");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => async ? directory.GetLinksAsync() : Task.Run(() => directory.GetLinks()));
+        await Assert.ThrowsAsync<ArgumentException>(async () => _ = async ? (await directory.FileSystem.GetDirectoryAsync("%2e%2e")).Exists : directory.Exists);
+    }
+
+    [Theory]
+    [InlineData("files\\", false)]
+    [InlineData("files\\", true)]
+    [InlineData("files/", false)]
+    [InlineData("files/", true)]
+    public async Task ReadAllText_AddressWithTrailingSeparator_ReadsFileAsync(string name, bool async)
+    {
+        _files["/files/.dirls"] = "F\t-\t-\t5\t-\t-\tsetup.exe\n";
+        _files["/files/setup.exe"] = "setup";
+        var root = HttpFileSystem.Create(_address + name).GetDirectory("/");
+
+        var file = Assert.IsType<FileLink>(Assert.Single(async ? await root.GetLinksAsync() : root.GetLinks()));
+
+        Assert.Equal("setup", async ? await file.ReadAllTextAsync() : file.ReadAllText());
+    }
+
+    [Theory]
+    [InlineData("%2e%2e/secret.txt")]
+    [InlineData("tools/%2E%2E/%2e./secret.txt")]
+    [InlineData("%2e%2e%2fsecret.txt")]
+    [InlineData("%2e%2e%5csecret.txt")]
+    [InlineData(".. ")]
+    [InlineData("..\t")]
+    [InlineData("..\n")]
+    [InlineData("..?secret.txt")]
+    public void ReadAllText_EscapedParentSegment_StaysUnderTheAddress(string name)
+    {
+        _files["/secret.txt"] = "secret";
+        _files["/"] = "secret";
+        var file = CreateFileSystem().GetFile(name);
+
+        Assert.Throws<ArgumentException>(() => file.ReadAllText());
+    }
+
     private FileSystem CreateFileSystem(int? timeout = null) => HttpFileSystem.Create(_address + "files", timeout: timeout);
     private static DirectoryLink CreateDestination()
     {
