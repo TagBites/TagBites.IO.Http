@@ -50,25 +50,14 @@ internal class HttpFileSystemOperations :
             return new LinkInfo(fullName, true);
 
         var parent = PathHelper.GetDirectoryName(fullName)!;
+        var isTopLevel = parent == PathHelper.RootDirectory;
 
-        using var locker = _lookupLocker.Lock();
+        if (DownloadListing(parent, _directoryInfoFileName, isTopLevel) is { } listing)
+            return ParseDirectoryInfo(parent, listing).FirstOrDefault(x => x.FullName == fullName);
 
-        string text;
-        try
-        {
-            var address = GetAddress(parent, _directoryInfoFileName);
-            using var client = CreateWebClient();
-            text = client.DownloadString(address);
-        }
-        catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-
-        if (!string.IsNullOrEmpty(text))
-            return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
-
-        return null;
+        return isTopLevel
+            ? GetUnlistedLinkInfo(fullName)
+            : null;
     }
     public async Task<IFileSystemStructureLinkInfo?> GetLinkInfoAsync(string fullName)
     {
@@ -76,26 +65,69 @@ internal class HttpFileSystemOperations :
             return new LinkInfo(fullName, true);
 
         var parent = PathHelper.GetDirectoryName(fullName)!;
+        var isTopLevel = parent == PathHelper.RootDirectory;
 
-        using var locker = await _lookupLocker.LockAsync().ConfigureAwait(false);
+        if (await DownloadListingAsync(parent, _directoryInfoFileName, isTopLevel).ConfigureAwait(false) is { } listing)
+            return ParseDirectoryInfo(parent, listing).FirstOrDefault(x => x.FullName == fullName);
 
-        string text;
+        return isTopLevel
+            ? await GetUnlistedLinkInfoAsync(fullName).ConfigureAwait(false)
+            : null;
+    }
+    // Only the file that GetLinks reads proves a directory.
+    // The type stays unknown without it, because the core deletes a destination before it reads a source of a known type.
+    private IFileSystemStructureLinkInfo GetUnlistedLinkInfo(string fullName)
+    {
         try
         {
-            using var client = CreateHttpClient();
-            text = await client.GetStringAsync(GetAddress(parent, _directoryInfoFileName)).ConfigureAwait(false);
+            return new LinkInfo(fullName, DownloadListing(fullName, DefaultDirectoryInfoFileName, true) != null ? true : null);
         }
-        catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode ==
-                                                HttpStatusCode.NotFound)
+        catch
+        {
+            return new LinkInfo(fullName, null);
+        }
+    }
+    private async Task<IFileSystemStructureLinkInfo> GetUnlistedLinkInfoAsync(string fullName)
+    {
+        try
+        {
+            return new LinkInfo(fullName, await DownloadListingAsync(fullName, DefaultDirectoryInfoFileName, true).ConfigureAwait(false) != null ? true : null);
+        }
+        catch
+        {
+            return new LinkInfo(fullName, null);
+        }
+    }
+    private string? DownloadListing(string directoryFullName, string fileName, bool allowsForbidden)
+    {
+        using var locker = _lookupLocker.Lock();
+
+        try
+        {
+            using var client = CreateWebClient();
+            var content = client.DownloadString(GetAddress(directoryFullName, fileName));
+            return IsListing(content) ? content : null;
+        }
+        catch (WebException e) when (e.Response is HttpWebResponse response && IsListingMissing(response.StatusCode, allowsForbidden))
         {
             return null;
         }
-
-        if (!string.IsNullOrEmpty(text))
-            return ParseDirectoryInfo(parent, text).FirstOrDefault(x => x.FullName == fullName);
-
-        return null;
     }
+    private async Task<string?> DownloadListingAsync(string directoryFullName, string fileName, bool allowsForbidden)
+    {
+        using var locker = await _lookupLocker.LockAsync().ConfigureAwait(false);
+
+        using var client = CreateHttpClient();
+        using var response = await client.GetAsync(GetAddress(directoryFullName, fileName)).ConfigureAwait(false);
+        if (IsListingMissing(response.StatusCode, allowsForbidden))
+            return null;
+
+        response.EnsureSuccessStatusCode();
+        var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return IsListing(content) ? content : null;
+    }
+    private static bool IsListingMissing(HttpStatusCode statusCode, bool allowsForbidden) => statusCode == HttpStatusCode.NotFound || statusCode == HttpStatusCode.Forbidden && allowsForbidden;
+    private static bool IsListing(string directoryInfoContent) => string.IsNullOrWhiteSpace(directoryInfoContent) || GetRows(directoryInfoContent).Any();
 
     public void ReadFile(FileLink file, Stream stream)
     {
@@ -118,79 +150,63 @@ internal class HttpFileSystemOperations :
 
     public IList<IFileSystemStructureLinkInfo> GetLinks(DirectoryLink directory, FileSystem.ListingOptions options)
     {
+        var address = GetAddress(directory.FullName, DefaultDirectoryInfoFileName);
+
         using (_locker.Lock())
         {
-            string text;
-            try
+            using var client = CreateWebClient();
+
+            if (options.Recursive && directory.FullName == PathHelper.RootDirectory)
             {
-                using var client = CreateWebClient();
-
-                options.RecursiveHandled = options.Recursive && directory.FullName == "/";
-                var infoFileName = options.RecursiveHandled
-                    ? DefaultRecursiveDirectoryInfoFileName
-                    : DefaultDirectoryInfoFileName;
-
                 try
                 {
-                    text = client.DownloadString(GetAddress(directory.FullName, infoFileName));
+                    if (ParseRecursiveDirectoryInfo(client.DownloadString(GetAddress(directory.FullName, DefaultRecursiveDirectoryInfoFileName))) is { } links)
+                    {
+                        options.RecursiveHandled = true;
+                        return links;
+                    }
                 }
-                catch
-                {
-                    if (!options.RecursiveHandled)
-                        return Array.Empty<IFileSystemStructureLinkInfo>();
-
-                    options.RecursiveHandled = false;
-                    text = client.DownloadString(GetAddress(directory.FullName, DefaultDirectoryInfoFileName));
-                }
+                catch (WebException) { /* ignored */ }
             }
-            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
+
+            try
             {
-                return Array.Empty<IFileSystemStructureLinkInfo>();
+                return ParseListing(directory.FullName, client.DownloadString(address));
             }
-
-            if (!string.IsNullOrEmpty(text))
-                return ParseDirectoryInfo(directory.FullName, text, options.RecursiveHandled).ToList();
+            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound && directory.FullName != PathHelper.RootDirectory)
+            {
+                return [];
+            }
         }
-
-        return Array.Empty<IFileSystemStructureLinkInfo>();
     }
     public async Task<IList<IFileSystemStructureLinkInfo>> GetLinksAsync(DirectoryLink directory, FileSystem.ListingOptions options)
     {
+        var address = GetAddress(directory.FullName, DefaultDirectoryInfoFileName);
+
         using (await _locker.LockAsync().ConfigureAwait(false))
         {
-            string text;
-            try
-            {
-                options.RecursiveHandled = options.Recursive && directory.FullName == "/";
-                var infoFileName = options.RecursiveHandled
-                    ? DefaultRecursiveDirectoryInfoFileName
-                    : DefaultDirectoryInfoFileName;
+            using var client = CreateHttpClient();
 
+            if (options.Recursive && directory.FullName == PathHelper.RootDirectory)
+            {
                 try
                 {
-                    using var client = CreateHttpClient();
-                    text = await client.GetStringAsync(GetAddress(directory.FullName, infoFileName)).ConfigureAwait(false);
+                    if (ParseRecursiveDirectoryInfo(await client.GetStringAsync(GetAddress(directory.FullName, DefaultRecursiveDirectoryInfoFileName)).ConfigureAwait(false)) is { } links)
+                    {
+                        options.RecursiveHandled = true;
+                        return links;
+                    }
                 }
-                catch
-                {
-                    if (!options.RecursiveHandled)
-                        return Array.Empty<IFileSystemStructureLinkInfo>();
-
-                    using var client = CreateHttpClient();
-                    options.RecursiveHandled = false;
-                    text = await client.GetStringAsync(GetAddress(directory.FullName, DefaultDirectoryInfoFileName)).ConfigureAwait(false);
-                }
-            }
-            catch (WebException e) when ((e.Response as HttpWebResponse)?.StatusCode == HttpStatusCode.NotFound)
-            {
-                return Array.Empty<IFileSystemStructureLinkInfo>();
+                catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { /* ignored */ }
             }
 
-            if (!string.IsNullOrEmpty(text))
-                return ParseDirectoryInfo(directory.FullName, text, options.RecursiveHandled).ToList();
+            using var response = await client.GetAsync(address).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound && directory.FullName != PathHelper.RootDirectory)
+                return [];
+
+            response.EnsureSuccessStatusCode();
+            return ParseListing(directory.FullName, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
-
-        return Array.Empty<IFileSystemStructureLinkInfo>();
     }
 
     public FileAccess GetSupportedDirectAccess(FileLink file) => FileAccess.Read;
@@ -235,17 +251,32 @@ internal class HttpFileSystemOperations :
         }
     }
 
+    private static IList<IFileSystemStructureLinkInfo> ParseListing(string directoryFullName, string directoryInfoContent)
+    {
+        if (directoryFullName == PathHelper.RootDirectory && !IsListing(directoryInfoContent))
+            throw new IOException($"The content of '{DefaultDirectoryInfoFileName}' in the root directory is not a listing.");
+
+        return ParseDirectoryInfo(directoryFullName, directoryInfoContent).ToList();
+    }
+    private static IList<IFileSystemStructureLinkInfo>? ParseRecursiveDirectoryInfo(string directoryInfoContent)
+    {
+        var links = ParseDirectoryInfo(PathHelper.RootDirectory, directoryInfoContent, true).ToList();
+
+        return links.All(x => x.FullName[0] == '/') && (links.Count > 0 || directoryInfoContent.Length == 0)
+            ? links
+            : null;
+    }
     private static IEnumerable<IFileSystemStructureLinkInfo> ParseDirectoryInfo(string directoryFullName, string directoryInfoContent, bool recursive = false)
     {
-        var lines = directoryInfoContent.Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (var line in lines)
+        foreach (var parts in GetRows(directoryInfoContent))
         {
-            var parts = line.Split('\t');
-            if (parts.Length < 7 || !string.Equals(parts[0], "D", StringComparison.OrdinalIgnoreCase) && !string.Equals(parts[0], "F", StringComparison.OrdinalIgnoreCase))
+            var name = parts[6].TrimEnd('/');
+
+            if (name.TrimStart('/').Split('/').Any(x => x.Trim() is "" or "." or ".."))
                 continue;
 
             var info = new LinkInfo(
-                recursive ? parts[6] : PathHelper.Combine(directoryFullName, parts[6]),
+                recursive ? name : PathHelper.Combine(directoryFullName, name),
                 string.Equals(parts[0], "D", StringComparison.OrdinalIgnoreCase));
 
             if (parts[1] != "-" && DateTime.TryParse(parts[1], out var d1))
@@ -259,6 +290,13 @@ internal class HttpFileSystemOperations :
 
             yield return info;
         }
+    }
+    private static IEnumerable<string[]> GetRows(string directoryInfoContent)
+    {
+        return directoryInfoContent
+            .Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Split('\t'))
+            .Where(x => x.Length >= 7 && x[0].ToUpperInvariant() is "D" or "F");
     }
 
     private string GetAddress(string fullName) => PathHelper.Combine(_address, fullName.TrimStart('/')) + GetRandomSuffix();
@@ -279,7 +317,7 @@ internal class HttpFileSystemOperations :
         return new HttpClient { Timeout = TimeSpan.FromMilliseconds(_timeout) };
     }
 
-    private class LinkInfo(string fullName, bool isDirectory) : IFileLinkInfo
+    private class LinkInfo(string fullName, bool? isDirectory) : IFileLinkInfo
     {
         public string FullName { get; } = fullName;
         public bool Exists => true;

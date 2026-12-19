@@ -2,6 +2,9 @@ namespace TagBites.IO.Http;
 
 internal static class PathHelper
 {
+    public const string RootDirectory = "/";
+
+
     public static string Combine(string path1, string? path2, string path3)
     {
         return Combine(Combine(path1, path2), path3);
