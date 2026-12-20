@@ -16,6 +16,9 @@ internal class HttpFileSystemOperations :
 {
     internal const string DefaultDirectoryInfoFileName = ".dirls";
     internal const string DefaultRecursiveDirectoryInfoFileName = ".dirrls";
+    internal const string DirectoryType = "D";
+    internal const string FileType = "F";
+    internal const string EmptyValue = "-";
 
     private readonly string _address;
     private readonly string _directoryInfoFileName;
@@ -46,7 +49,7 @@ internal class HttpFileSystemOperations :
 
     public IFileSystemStructureLinkInfo? GetLinkInfo(string fullName)
     {
-        if (fullName == "/")
+        if (fullName == PathHelper.RootDirectory)
             return new LinkInfo(fullName, true);
 
         DemandInnerAddress(fullName);
@@ -62,7 +65,7 @@ internal class HttpFileSystemOperations :
     }
     public async Task<IFileSystemStructureLinkInfo?> GetLinkInfoAsync(string fullName)
     {
-        if (fullName == "/")
+        if (fullName == PathHelper.RootDirectory)
             return new LinkInfo(fullName, true);
 
         DemandInnerAddress(fullName);
@@ -264,7 +267,7 @@ internal class HttpFileSystemOperations :
     {
         var links = ParseDirectoryInfo(PathHelper.RootDirectory, directoryInfoContent, true).ToList();
 
-        return links.All(x => x.FullName[0] == '/') && (links.Count > 0 || directoryInfoContent.Length == 0)
+        return links.All(x => x.FullName[0] == PathHelper.DirectorySeparator) && (links.Count > 0 || directoryInfoContent.Length == 0)
             ? links
             : null;
     }
@@ -272,22 +275,22 @@ internal class HttpFileSystemOperations :
     {
         foreach (var parts in GetRows(directoryInfoContent))
         {
-            var name = parts[6].TrimEnd('/');
+            var name = parts[6].TrimEnd(PathHelper.DirectorySeparator);
 
-            if (name.TrimStart('/').Split('/').Any(x => x.Trim() is "" or "." or ".."))
+            if (name.TrimStart(PathHelper.DirectorySeparator).Split(PathHelper.DirectorySeparator).Any(x => x.Trim() is "" or PathHelper.CurrentSegment or PathHelper.ParentSegment))
                 continue;
 
             var info = new LinkInfo(
                 recursive ? name : PathHelper.Combine(directoryFullName, name),
-                string.Equals(parts[0], "D", StringComparison.OrdinalIgnoreCase));
+                string.Equals(parts[0], DirectoryType, StringComparison.OrdinalIgnoreCase));
 
-            if (parts[1] != "-" && DateTime.TryParse(parts[1], out var d1))
+            if (parts[1] != EmptyValue && DateTime.TryParse(parts[1], out var d1))
                 info.CreationTime = d1;
-            if (parts[2] != "-" && DateTime.TryParse(parts[2], out var d2))
+            if (parts[2] != EmptyValue && DateTime.TryParse(parts[2], out var d2))
                 info.LastWriteTime = d2;
-            if (parts[3] != "-" && long.TryParse(parts[3], out var length))
+            if (parts[3] != EmptyValue && long.TryParse(parts[3], out var length))
                 info.Length = length;
-            if (parts[4] != "-" && Enum.TryParse<FileHashAlgorithm>(parts[4], out var ha) && ha != FileHashAlgorithm.None)
+            if (parts[4] != EmptyValue && Enum.TryParse<FileHashAlgorithm>(parts[4], out var ha) && ha != FileHashAlgorithm.None)
                 info.Hash = new FileHash(ha, parts[5]);
 
             yield return info;
@@ -298,7 +301,7 @@ internal class HttpFileSystemOperations :
         return directoryInfoContent
             .Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Split('\t'))
-            .Where(x => x.Length >= 7 && x[0].ToUpperInvariant() is "D" or "F");
+            .Where(x => x.Length >= 7 && x[0].ToUpperInvariant() is DirectoryType or FileType);
     }
 
     private string GetAddress(string directoryFullName, string fileName) => GetAddress(PathHelper.Combine(directoryFullName, fileName));
@@ -308,7 +311,7 @@ internal class HttpFileSystemOperations :
         var baseAddress = _address.TrimEnd(PathHelper.DirectorySeparator, PathHelper.WindowsSeparator) + PathHelper.DirectorySeparator;
         var address = baseAddress + fullName.TrimStart(PathHelper.DirectorySeparator);
 
-        if (Uri.UnescapeDataString(fullName).Split(PathHelper.DirectorySeparator, PathHelper.WindowsSeparator).Any(x => x.Trim() == "..") || !new Uri(baseAddress).IsBaseOf(new Uri(address)))
+        if (Uri.UnescapeDataString(fullName).Split(PathHelper.DirectorySeparator, PathHelper.WindowsSeparator).Any(x => x.Trim() == PathHelper.ParentSegment) || !new Uri(baseAddress).IsBaseOf(new Uri(address)))
             throw new ArgumentException($"The path leads outside the base address: {fullName}", nameof(fullName));
 
         return address;

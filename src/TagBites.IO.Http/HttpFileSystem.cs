@@ -59,7 +59,6 @@ public static class HttpFileSystem
     /// <param name="recursive">Recursive.</param>
     public static void CreateDirectoryInfo(DirectoryLink directory, string? directoryInfoFileName = null, bool recursive = true)
     {
-        const string empty = "-";
         directoryInfoFileName ??= HttpFileSystemOperations.DefaultDirectoryInfoFileName;
 
         var stack = new Stack<DirectoryLink>();
@@ -70,7 +69,6 @@ public static class HttpFileSystem
             directory = stack.Pop();
 
             var sb = new StringBuilder();
-
 
             foreach (var link in directory.GetLinks())
             {
@@ -83,12 +81,12 @@ public static class HttpFileSystem
                 var hash = file?.Hash ?? FileHash.Empty;
 
                 sb.AppendFormat("{0}\t{1:u}\t{2:u}\t{3}\t{4}\t{5}\t{6}\n",
-                    link.Type == FileSystemLinkType.Directory ? 'D' : 'F',
+                    link.Type == FileSystemLinkType.Directory ? HttpFileSystemOperations.DirectoryType : HttpFileSystemOperations.FileType,
                     link.CreationTime ?? DateTime.MinValue,
                     link.ModifyTime ?? DateTime.MinValue,
-                    file?.Length.ToString() ?? empty,
-                    hash.IsEmpty ? "-" : hash.Algorithm.ToString(),
-                    hash.IsEmpty ? "-" : hash.Value,
+                    file?.Length.ToString() ?? HttpFileSystemOperations.EmptyValue,
+                    hash.IsEmpty ? HttpFileSystemOperations.EmptyValue : hash.Algorithm.ToString(),
+                    hash.IsEmpty ? HttpFileSystemOperations.EmptyValue : hash.Value,
                     link.Name);
             }
 
@@ -103,7 +101,6 @@ public static class HttpFileSystem
     /// <param name="directoryInfoFileName">The name of file with directory information.</param>
     public static void CreateRecursiveDirectoryInfo(DirectoryLink directory, IEnumerable<string>? ignoredPaths = null, string? directoryInfoFileName = null)
     {
-        const string empty = "-";
         directoryInfoFileName ??= HttpFileSystemOperations.DefaultRecursiveDirectoryInfoFileName;
         var ignoredPathsSet = ignoredPaths != null
             ? new HashSet<string>(ignoredPaths.Where(x => !string.IsNullOrWhiteSpace(x)).Select(directory.FileSystem.CorrectPathInternal))
@@ -131,12 +128,12 @@ public static class HttpFileSystem
                 var hash = file?.Hash ?? FileHash.Empty;
 
                 sb.AppendFormat("{0}\t{1:u}\t{2:u}\t{3}\t{4}\t{5}\t{6}\n",
-                    link.Type == FileSystemLinkType.Directory ? 'D' : 'F',
+                    link.Type == FileSystemLinkType.Directory ? HttpFileSystemOperations.DirectoryType : HttpFileSystemOperations.FileType,
                     link.CreationTime ?? DateTime.MinValue,
                     link.ModifyTime ?? DateTime.MinValue,
-                    file?.Length.ToString() ?? empty,
-                    hash.IsEmpty ? "-" : hash.Algorithm.ToString(),
-                    hash.IsEmpty ? "-" : hash.Value,
+                    file?.Length.ToString() ?? HttpFileSystemOperations.EmptyValue,
+                    hash.IsEmpty ? HttpFileSystemOperations.EmptyValue : hash.Algorithm.ToString(),
+                    hash.IsEmpty ? HttpFileSystemOperations.EmptyValue : hash.Value,
                     PathHelper.RootDirectory + link.GetRelativeNameTo(directory)!.Replace(PathHelper.WindowsSeparator, PathHelper.DirectorySeparator));
             }
         }

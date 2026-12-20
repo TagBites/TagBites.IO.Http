@@ -5,6 +5,8 @@ internal static class PathHelper
     public const char DirectorySeparator = '/';
     public const char WindowsSeparator = '\\';
     public const string RootDirectory = "/";
+    public const string CurrentSegment = ".";
+    public const string ParentSegment = "..";
 
 
     public static string Combine(string path1, string? path2)
@@ -18,7 +20,7 @@ internal static class PathHelper
         var ch = path1[path1.Length - 1];
 
         if (!IsSeparator(ch))
-            return path1 + "/" + path2;
+            return path1 + DirectorySeparator + path2;
 
         return path1 + path2;
     }
