@@ -241,16 +241,24 @@ internal class HttpFileSystemOperations :
             throw new NotSupportedException();
 
         var locker = await _locker.LockAsync().ConfigureAwait(false);
+        HttpClient? client = null;
         try
         {
-            using var client = CreateHttpClient();
+            client = CreateHttpClient();
             var stream = await client.GetStreamAsync(GetAddress(file.FullName))!.ConfigureAwait(false);
+            // Without it a read in the continuation runs inside the request on .NET Framework, so the request timeout aborts it.
+            await Task.Yield();
 
             // ReSharper disable once AccessToDisposedClosure
-            return new NotifyOnCloseStream(stream, locker.Dispose);
+            return new NotifyOnCloseStream(stream, () =>
+            {
+                client.Dispose();
+                locker.Dispose();
+            });
         }
         catch
         {
+            client?.Dispose();
             locker.Dispose();
             throw;
         }
