@@ -8,6 +8,7 @@ internal class TimeoutWebClient : WebClient
     /// Time in milliseconds
     /// </summary>
     public int Timeout { get; set; }
+    public IDictionary<string, string> RequestHeaders { get; set; } = new Dictionary<string, string>();
 
     public TimeoutWebClient()
     {
@@ -21,6 +22,9 @@ internal class TimeoutWebClient : WebClient
 
     protected override WebRequest GetWebRequest(Uri address)
     {
+        foreach (var header in RequestHeaders)
+            Headers.Set(header.Key, header.Value);
+
         var result = base.GetWebRequest(address);
         result.Timeout = Timeout;
         return result;

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Collections.Specialized;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -8,14 +10,18 @@ namespace TagBites.IO.Http.Tests;
 public sealed class HttpFileSystemReadTests : IDisposable
 {
     private const string Page = "<html>\n<body>Downloads</body>\n</html>\n";
+    private const string UserName = "anna";
+    private const string Password = "letmein";
 
     private readonly Dictionary<string, string> _files = [];
     private readonly Dictionary<string, HttpStatusCode?> _failures = [];
+    private readonly ConcurrentQueue<(string Path, NameValueCollection Headers)> _requests = new();
     private readonly HttpListener _listener = new();
     private readonly string _address;
 
     private HttpStatusCode MissingFileStatusCode { get; set; } = HttpStatusCode.NotFound;
     private string? MissingFileContent { get; set; }
+    private string? RequiredAuthorization { get; set; }
 
     public HttpFileSystemReadTests()
     {
@@ -417,6 +423,112 @@ public sealed class HttpFileSystemReadTests : IDisposable
         Assert.Throws<ArgumentException>(() => file.ReadAllText());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Headers_EveryRequestKind_AreSentAsync(bool async)
+    {
+        _files["/files/.dirls"] = "F\t-\t-\t5\t-\t-\tsetup.exe\n";
+        _files["/files/setup.exe"] = "setup";
+        var headers = new Dictionary<string, string>
+        {
+            ["Authorization"] = "Bearer 7f3c:e1",
+            ["X-Api-Key"] = "7f3ce1",
+            ["Accept"] = "text/plain",
+            ["Accept-Language"] = "pl, en;q=0.8",
+            ["Cookie"] = "session=7f3ce1",
+            ["Referer"] = "https://intranet.tagbites.com/",
+            ["User-Agent"] = "Files Sync/2.1 [nightly]"
+        };
+        var options = new HttpFileSystemOptions();
+        foreach (var header in headers)
+            options.Headers.Add(header);
+        var fileSystem = HttpFileSystem.Create(_address + "files", options);
+
+        _ = async ? await fileSystem.GetDirectory("/").GetLinksAsync("*", true) : fileSystem.GetDirectory("/").GetLinks("*", true);
+        var file = async ? await fileSystem.GetFileAsync("setup.exe") : fileSystem.GetFile("setup.exe");
+        Assert.True(file.Exists);
+        Assert.Equal("setup", async ? await file.ReadAllTextAsync() : file.ReadAllText());
+        using (var reader = new StreamReader(async ? await file.OpenReadAsync() : file.OpenRead()))
+            Assert.Equal("setup", await reader.ReadToEndAsync());
+
+        Assert.Equal(["/files/.dirrls", "/files/.dirls", "/files/.dirls", "/files/setup.exe", "/files/setup.exe"], _requests.Select(x => x.Path));
+        Assert.All(_requests, x => Assert.All(headers, header => Assert.Equal(header.Value, x.Headers[header.Key])));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("Bearer 7f3ce1", false)]
+    [InlineData("Bearer 7f3ce1", true)]
+    public async Task Credentials_ServerAsksForThem_AnswerAfterTheAuthorizationHeaderAsync(string? authorization, bool async)
+    {
+        RequiredAuthorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{UserName}:{Password}"));
+        _files["/files/.dirls"] = "F\t-\t-\t5\t-\t-\tsetup.exe\n";
+        _files["/files/setup.exe"] = "setup";
+        var options = new HttpFileSystemOptions { Credentials = new NetworkCredential(UserName, Password) };
+        if (authorization != null)
+            options.Headers["Authorization"] = authorization;
+        var fileSystem = HttpFileSystem.Create(_address + "files", options);
+
+        var links = async ? await fileSystem.GetDirectory("/").GetLinksAsync("*", true) : fileSystem.GetDirectory("/").GetLinks("*", true);
+        var file = Assert.IsType<FileLink>(Assert.Single(links));
+        using (var reader = new StreamReader(async ? await file.OpenReadAsync() : file.OpenRead()))
+            Assert.Equal("setup", await reader.ReadToEndAsync());
+
+        Assert.Equal("setup", async ? await file.ReadAllTextAsync() : file.ReadAllText());
+        Assert.Equal(authorization, _requests.First().Headers["Authorization"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Create_OptionsChangeLater_KeepsTheOriginalOnesAsync(bool async)
+    {
+        RequiredAuthorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{UserName}:{Password}"));
+        _files["/files/setup.exe"] = "setup";
+        var options = new HttpFileSystemOptions { Headers = { ["X-Api-Key"] = "7f3ce1" }, Credentials = new NetworkCredential(UserName, Password) };
+        var file = HttpFileSystem.Create(_address + "files", options).GetFile("setup.exe");
+
+        options.Headers["X-Api-Key"] = "a90b52";
+        options.Credentials = null;
+
+        Assert.Equal("setup", async ? await file.ReadAllTextAsync() : file.ReadAllText());
+        Assert.All(_requests, x => Assert.Equal("7f3ce1", x.Headers["X-Api-Key"]));
+    }
+
+    [Theory]
+    [InlineData("X-Api-Key", "7f3ce1\n")]
+    [InlineData("X-Api-Key", "7f3ce1\r\nX-Role: admin")]
+    [InlineData("X-Api-Key", "7f3ce1\r\n a90b52")]
+    [InlineData("X-Api-Key", "7f3ce1\u0142")]
+    [InlineData("Api Key", "7f3ce1")]
+    [InlineData("", "7f3ce1")]
+    [InlineData("Content-Type", "text/plain")]
+    [InlineData("Content-Language", "pl-PL")]
+    [InlineData("connection", "close")]
+    [InlineData("Host", "intranet.tagbites.com")]
+    [InlineData("Range", "bytes=0-1")]
+    [InlineData("Accept-Encoding", "gzip")]
+    [InlineData("accept-encoding", "gzip")]
+    public void Create_InvalidHeader_ThrowsArgumentExceptionWithoutTheValue(string name, string value)
+    {
+        var options = new HttpFileSystemOptions { Headers = { [name] = value } };
+
+        var exception = Assert.Throws<ArgumentException>(() => HttpFileSystem.Create(_address, options));
+
+        Assert.Contains(name, exception.Message);
+        Assert.DoesNotContain(value, exception.Message);
+    }
+
+    [Fact]
+    public void Headers_NameInAnotherCase_ReplacesTheValue()
+    {
+        var options = new HttpFileSystemOptions { Headers = { ["X-Api-Key"] = "7f3ce1", ["x-api-key"] = "a90b52" } };
+
+        Assert.Equal("a90b52", Assert.Single(options.Headers).Value);
+    }
+
     private FileSystem CreateFileSystem(int? timeout = null) => HttpFileSystem.Create(_address + "files", timeout: timeout);
     private static DirectoryLink CreateDestination()
     {
@@ -446,7 +558,14 @@ public sealed class HttpFileSystemReadTests : IDisposable
                 return;
             }
 
-            if (_files.TryGetValue(context.Request.Url!.AbsolutePath, out var content))
+            _requests.Enqueue((context.Request.Url!.AbsolutePath, context.Request.Headers));
+
+            if (RequiredAuthorization != null && context.Request.Headers["Authorization"] != RequiredAuthorization)
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+                context.Response.AddHeader("WWW-Authenticate", "Basic realm=\"files\"");
+            }
+            else if (_files.TryGetValue(context.Request.Url.AbsolutePath, out var content))
                 context.Response.OutputStream.Write(Encoding.UTF8.GetBytes(content));
             else
             {

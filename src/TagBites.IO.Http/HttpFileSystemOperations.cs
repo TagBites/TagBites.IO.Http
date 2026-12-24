@@ -19,12 +19,18 @@ internal class HttpFileSystemOperations :
     internal const string DirectoryType = "D";
     internal const string FileType = "F";
     internal const string EmptyValue = "-";
+    private const string AcceptEncodingHeader = "Accept-Encoding";
+    private const string CookieHeader = "Cookie";
+
+    private static readonly string[] s_allowedRestrictedHeaders = ["Accept", "Referer", "User-Agent"];
 
     private readonly string _address;
     private readonly string _directoryInfoFileName;
     private readonly bool _preventCache;
     private readonly int _timeout;
     private readonly Encoding _encoding;
+    private readonly IDictionary<string, string> _headers;
+    private readonly ICredentials? _credentials;
     private readonly AsyncLock _locker = new();
     // An open stream keeps _locker until it is closed, and a lookup must not wait for it.
     private readonly AsyncLock _lookupLocker = new();
@@ -44,6 +50,8 @@ internal class HttpFileSystemOperations :
         _preventCache = options.PreventCache;
         _timeout = options.Timeout ?? 5000;
         _encoding = options.Encoding ?? Encoding.UTF8;
+        _headers = CopyHeaders(options.Headers);
+        _credentials = options.Credentials;
     }
 
 
@@ -333,12 +341,42 @@ internal class HttpFileSystemOperations :
 
     private WebClient CreateWebClient()
     {
-        return new TimeoutWebClient(_timeout) { Encoding = _encoding };
+        return new TimeoutWebClient(_timeout) { Encoding = _encoding, RequestHeaders = _headers, Credentials = _credentials };
     }
     private HttpClient CreateHttpClient()
     {
-        return new HttpClient { Timeout = TimeSpan.FromMilliseconds(_timeout) };
+        var handler = new HttpClientHandler();
+        if (_credentials != null)
+            handler.Credentials = _credentials;
+        if (_headers.ContainsKey(CookieHeader))
+            handler.UseCookies = false;
+
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(_timeout) };
+        foreach (var header in _headers)
+            client.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+
+        return client;
     }
+    private static IDictionary<string, string> CopyHeaders(IDictionary<string, string> headers)
+    {
+        using var request = new HttpRequestMessage();
+
+        foreach (var header in headers)
+        {
+            if (!request.Headers.TryAddWithoutValidation(header.Key, header.Value) || IsReservedHeader(header.Key))
+                throw new ArgumentException($"The header name is not valid or not supported: {header.Key}", nameof(headers));
+            if (!IsValidHeaderValue(header.Value))
+                throw new ArgumentException($"The header value contains a line break or another character that is not allowed: {header.Key}", nameof(headers));
+        }
+
+        return new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase);
+    }
+    private static bool IsReservedHeader(string name)
+    {
+        return string.Equals(name, AcceptEncodingHeader, StringComparison.OrdinalIgnoreCase)
+            || WebHeaderCollection.IsRestricted(name) && !s_allowedRestrictedHeaders.Contains(name, StringComparer.OrdinalIgnoreCase);
+    }
+    private static bool IsValidHeaderValue(string value) => value.All(x => x is >= ' ' and <= '~' or '\t');
 
     private class LinkInfo(string fullName, bool? isDirectory) : IFileLinkInfo
     {
